@@ -144,6 +144,33 @@ test("notes: every common action stays inside its Blob budget", async () => {
   within("notes: search", await costOf(w, async () => { await (await w.ask(w.notes().collection.GET, "/api/notes", "GET", undefined, { "x-note-search": encodeURIComponent("zephyrine") })).json(); }));
 });
 
+// Deleting several notes in one go: the page sends one DELETE for each ticked note, and
+// each is answered by an instance that remembers nothing (the most it can cost). The
+// page asks for no list afterwards. Added 9 December 2026 (notes-bulk-delete).
+test("notes: deleting 1, 10 and 50 notes in one go stays inside its Blob budget", async () => {
+  const w = world();
+  const ids = [];
+  for (let i = 0; i < 61; i += 1) {
+    const made = await (await w.ask(w.notes().collection.POST, "/api/notes", "POST", `Note ${i}\nbody ${i}\n`, { "content-type": "text/plain" })).json();
+    ids.push(made.id);
+  }
+  await (await w.ask(w.notes().collection.GET, "/api/notes?view=all")).json();
+  w.clock.now += 5 * 60 * 1000;
+  let at = 0;
+  for (const n of [1, 10, 50]) {
+    const name = `notes: delete ${n} ${n === 1 ? "note" : "notes"} in one go (selection mode)`;
+    const mine = ids.slice(at, at + n);
+    at += n;
+    const got = within(name, await costOf(w, async () => {
+      for (const id of mine) {
+        const r = await w.ask(w.notes().item.DELETE, `/api/note?id=${id}`, "DELETE");
+        assert.equal(r.status, 200);
+      }
+    }));
+    assert.ok(got.advanced >= n, "at least one write for each note deleted");
+  }
+});
+
 test("a revision hint is only a starting point: a wrong or old one never lets a save overwrite a newer revision", async () => {
   const w = world();
   const made = await (await w.ask(w.notes().collection.POST, "/api/notes", "POST", "first\n", { "content-type": "text/plain" })).json();

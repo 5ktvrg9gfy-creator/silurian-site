@@ -526,3 +526,99 @@ class NotesPageNeverDrawsAnOlderCopyOverANewerOne(unittest.TestCase):
     def test_the_page_still_sends_the_version_every_save_started_from(self) -> None:
         self.assertIn('headers["X-Base-Updated"] = note.version;', function_body(self.text, "save"))
         self.assertIn('"X-Base-Updated": note.version', function_body(self.text, "patchNote"))
+
+
+class NotesPageSelectAndDeleteSeveral(unittest.TestCase):
+    """Select and delete several notes at once (product owner, 9 December 2026).
+    The static halves of the rules; the behaviour, partial failure and the clash
+    between two devices are held by `notes-tests/bulk-delete.test.js` and
+    `docs/evidence/notes-page/browser-check-bulk-delete.mjs`."""
+
+    text = NOTES_PAGE.read_text(encoding="utf-8")
+
+    def test_a_quiet_select_button_sits_beside_the_heading_and_only_shows_when_there_are_rows(self) -> None:
+        self.assertRegex(self.text, r'<div class="row spread list-head">\s*<h1 id="list-heading">Notes</h1>\s*<button type="button" class="quiet" id="select-button" hidden>Select</button>')
+        self.assertIn('$("select-button").hidden = selecting || shownIds.length === 0 || currentView !== "list";', function_body(self.text, "syncSelection"))
+
+    def test_selection_mode_shows_a_44px_tick_box_and_hides_the_row_buttons(self) -> None:
+        self.assertRegex(self.text, r"\.pick \{[^}]*width: 44px; height: 44px;")
+        self.assertIn('#list[data-selecting="true"] .pick { display: flex; }', self.text)
+        self.assertIn('#list[data-selecting="true"] .row-actions { display: none; }', self.text)
+        self.assertIn('list.setAttribute("data-selecting", "true");', function_body(self.text, "syncSelection"))
+
+    def test_tapping_a_row_ticks_it_instead_of_opening_it(self) -> None:
+        handler = self.text[self.text.index('$("notes").addEventListener("click"') :]
+        handler = handler[: handler.index("});") + 3]
+        self.assertIn("if (!selecting) { return; }", handler, "outside selection mode a row opens as it always did")
+        self.assertIn("event.preventDefault();", handler)
+        self.assertIn("toggleNote(id, picked[id] !== true);", handler)
+
+    def test_the_bar_is_fixed_at_the_bottom_and_says_what_the_brief_says(self) -> None:
+        self.assertRegex(self.text, r"\.select-bar \{[^}]*position: fixed;[^}]*left: 240px;[^}]*right: 0;[^}]*bottom: 0;")
+        self.assertRegex(self.text, r"@media \(max-width: 760px\) \{[^@]*\.select-bar \{ left: 0; \}")
+        self.assertIn('<p class="select-count" id="select-count" role="status" aria-live="polite">0 selected</p>', self.text)
+        self.assertIn('<input type="checkbox" id="select-all">Select all</label>', self.text)
+        self.assertIn('<button type="button" class="confirm-yes" id="select-delete" disabled>Delete</button>', self.text, "Delete is the red-bordered confirm style and starts off")
+        self.assertIn('<button type="button" id="select-cancel">Cancel</button>', self.text)
+        sync = function_body(self.text, "syncSelection")
+        self.assertIn('$("select-count").textContent = ids.length + " selected";', sync)
+        self.assertIn('$("select-delete").disabled = ids.length === 0 || bulkBusy;', sync, "Delete is off while nothing is ticked")
+
+    def test_select_all_means_every_note_in_the_current_view(self) -> None:
+        self.assertIn('shownIds = rows.map(function (item) { return item.id; });', function_body(self.text, "paintList"))
+        self.assertIn('if ($("select-all").checked) { shownIds.forEach(function (id) { picked[id] = true; }); }', self.text)
+        self.assertIn("function pickedIds() { return shownIds.filter(", self.text, "a note out of view is never counted or deleted")
+
+    def test_escape_cancels_and_on_the_question_it_is_keep(self) -> None:
+        self.assertIn('if (event.key !== "Escape" || !selecting || bulkBusy) { return; }', self.text)
+        self.assertIn('if (!$("select-confirm").hidden) { $("select-keep").click(); return; }', self.text)
+
+    def test_delete_asks_once_in_the_words_of_the_brief(self) -> None:
+        self.assertIn('n === 1 ? "Delete 1 note?" : "Delete " + n + " notes? This cannot be undone."', self.text)
+        self.assertIn('n === 1 ? "Delete 1 note" : "Delete " + n + " notes"', self.text)
+        self.assertIn('<button type="button" id="select-keep">Keep</button>', self.text)
+
+    def test_each_note_goes_through_the_existing_delete_and_nothing_new(self) -> None:
+        self.assertEqual(len(re.findall(r'request\("/api/note\?id=" \+ encodeURIComponent\([a-z.]+\), \{ method: "DELETE" \}\)', self.text)), 3, "the row, the edit view and the several each send the one DELETE of one note")
+        self.assertNotRegex(self.text, r"/api/[a-z]*bulk|/api/notes[^\"]*delete", "no bulk route")
+        body = self.text[self.text.index('$("select-confirm-yes").addEventListener') :]
+        body = body[: body.index("document.addEventListener")]
+        self.assertIn('request("/api/note?id=" + encodeURIComponent(id), { method: "DELETE" })', body)
+        self.assertNotIn("/api/notes", body)
+        self.assertIn("var BULK_AT_ONCE = 4;", self.text, "a few at a time, never every request at once")
+        self.assertIn("Math.min(BULK_AT_ONCE, ids.length)", body)
+
+    def test_a_refused_note_stays_ticked_and_the_count_is_said_and_selection_ends_only_when_all_succeed(self) -> None:
+        body = self.text[self.text.index('$("select-confirm-yes").addEventListener') :]
+        body = body[: body.index("document.addEventListener")]
+        self.assertIn("if (!response.ok) { failed.push(id); return; }", body)
+        self.assertIn('delete picked[id];', body, "only a note that was deleted is unticked")
+        self.assertIn('message.textContent = done + " deleted. " + failed.length + SELECT_MESSAGE_PARTIAL;', body)
+        self.assertIn('var SELECT_MESSAGE_PARTIAL = " could not be deleted.";', self.text)
+        self.assertRegex(body, r"if \(failed\.length === 0\) \{\s*endSelect\(\);")
+        self.assertIn('done === 1 ? "1 note deleted." : done + " notes deleted."', body)
+
+    def test_the_bar_never_covers_the_last_row(self) -> None:
+        self.assertIn('$("list").style.paddingBottom = selecting && !bar.hidden ? bar.offsetHeight + 16 + "px" : "";', function_body(self.text, "fitBar"))
+        self.assertIn('window.addEventListener("resize", fitBar);', self.text)
+        self.assertIn("fitBar();", function_body(self.text, "syncSelection"))
+        self.assertRegex(self.text, r"\.select-bar \{[^}]*flex-wrap: wrap;", "the bar wraps instead of scrolling sideways at 320px")
+
+    def test_single_archive_and_delete_are_as_they_were(self) -> None:
+        self.assertIn('ask.textContent = "Delete this note? This cannot be undone.";', self.text)
+        self.assertIn('var NOT_DELETED = "Could not delete this note. Nothing was changed. Try again.";', self.text)
+        self.assertIn('archive.title = item.archived ? "Unarchive note" : "Archive note";', self.text)
+
+    def test_selection_is_memory_only_asks_the_server_for_nothing_and_ends_when_the_view_changes(self) -> None:
+        for name in ("beginSelect", "endSelect", "syncSelection", "toggleNote", "fitBar", "pruneSelection"):
+            body = function_body(self.text, name)
+            for call in ("request(", "fetch(", "setTimeout(", "setInterval(", "localStorage"):
+                self.assertNotIn(call, body, f"{name} must not touch the network, a timer or storage")
+        self.assertIn("endSelect();", function_body(self.text, "route"))
+        self.assertIn("endSelect();", function_body(self.text, "clearContent"))
+
+    def test_it_adds_no_icon_no_colour_and_no_size(self) -> None:
+        css = self.text[self.text.index("/* ---------- select and delete several ---------- */") : self.text.index("/* ---------- phone width ---------- */")]
+        self.assertNotRegex(css, r"#[0-9a-fA-F]{3,8}\b|rgba?\(|font-size: \d")
+        self.assertNotIn("box-shadow", css)
+        self.assertEqual(len(re.findall(r'<symbol id="i-', self.text)), 13)
