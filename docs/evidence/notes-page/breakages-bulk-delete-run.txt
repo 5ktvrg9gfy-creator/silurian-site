@@ -1,0 +1,34 @@
+base: every suite is green before any break
+
+CAUGHT page: Escape no longer cancels selection mode
+         4 failed: test_escape_cancels_and_on_the_question_it_is_keep; Escape on the question is Keep: the question closes, the selection stays; Escape again cancels selection mode and keeps every note ...
+CAUGHT page: a refused note is unticked
+         2 failed: test_a_refused_note_stays_ticked_and_the_count_is_said_and_selection_ends_only_when_all_succeed; the two refused stay on screen and still ticked, the bar stays
+CAUGHT page: selection mode ends even when some fail
+         2 failed: test_a_refused_note_stays_ticked_and_the_count_is_said_and_selection_ends_only_when_all_succeed; the run stopped early
+CAUGHT page: the partial failure message changes its words
+         2 failed: test_a_refused_note_stays_ticked_and_the_count_is_said_and_selection_ends_only_when_all_succeed; partial failure says "10 deleted. 2 could not be deleted."  10 removed. 2 could not be deleted.
+CAUGHT page: Delete is on while nothing is ticked
+         2 failed: test_the_bar_is_fixed_at_the_bottom_and_says_what_the_brief_says; Delete is off while nothing is ticked
+CAUGHT page: the count includes notes out of view
+         1 failed: test_select_all_means_every_note_in_the_current_view
+CAUGHT page: the list is not padded for the bar
+         3 failed: test_the_bar_never_covers_the_last_row; 320px: scrolled to the end, the bar does not cover the last row  {"lastBottom":590,"barTop":521}; 320px: with the question open the bar still does not cover the last row
+CAUGHT page: tapping a row opens it as well as ticking it
+         2 failed: test_tapping_a_row_ticks_it_instead_of_opening_it; the run stopped early
+CAUGHT page: one note asks the plural question
+         2 failed: test_delete_asks_once_in_the_words_of_the_brief; one note asks "Delete 1 note?"
+CAUGHT page: every delete is sent at once
+         1 failed: test_each_note_goes_through_the_existing_delete_and_nothing_new
+CAUGHT page: the row buttons stay in selection mode
+         2 failed: test_selection_mode_shows_a_44px_tick_box_and_hides_the_row_buttons; the row archive and bin buttons are hidden in selection mode
+CAUGHT page: changing view leaves selection mode on
+         1 failed: test_selection_is_memory_only_asks_the_server_for_nothing_and_ends_when_the_view_changes
+CAUGHT page: Select all takes only the first note
+         1 failed: the run stopped early
+CAUGHT store: a note already deleted is an error to delete again
+         1 failed: delete makes a removed revision, the note leaves the list, and the page is told it is gone
+CAUGHT store: a delete costs a second read of the note
+         1 failed: notes: deleting 1, 10 and 50 notes in one go stays inside its Blob budget
+
+15 of 15 deliberate breaks were caught

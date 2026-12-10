@@ -1,0 +1,48 @@
+PASS no notes: there is no Select button
+PASS 12 notes listed
+PASS a Select button sits beside the heading, 44px tall  {"sameLine":true,"text":"Select","height":44}
+PASS the bar is not there before Select
+PASS the row archive and bin buttons are showing before Select
+PASS the bar is showing and reads 0 selected
+PASS Delete is off while nothing is ticked
+PASS each row shows a 44px tick box  {"w":44,"h":44,"barBottom":800,"vh":800,"fixed":"fixed","binShown":false}
+PASS the row archive and bin buttons are hidden in selection mode
+PASS the bar is fixed at the bottom of the screen
+PASS the Select button goes while selecting
+PASS tapping a row ticks it and does not open it
+PASS the tick box itself ticks once, not twice
+PASS tapping a ticked row unticks it
+PASS a partial selection shows Select all as mixed and Delete is on
+PASS Select all ticks every note in the view
+PASS Select all again clears them
+PASS one note asks "Delete 1 note?"
+PASS Keep closes the question and deletes nothing
+PASS twelve ask "Delete 12 notes? This cannot be undone."
+PASS Escape on the question is Keep: the question closes, the selection stays
+PASS Escape again cancels selection mode and keeps every note
+PASS after Cancel the row buttons are back and nothing is ticked
+PASS partial failure says "10 deleted. 2 could not be deleted."  10 deleted. 2 could not be deleted.
+PASS the two refused stay on screen and still ticked, the bar stays
+PASS ten were deleted on the server
+PASS retrying the two succeeds and ends selection mode  2 notes deleted.
+PASS the message bar says how many were deleted
+PASS device B deleted one and edited one of the five A has ticked
+PASS device A deletes all five: the one B deleted counts as deleted, the one B edited is deleted under the existing rule
+PASS nothing is left on the server
+PASS single delete still asks its own question
+PASS single delete and single archive still work
+PASS Select works on search results and means the notes shown
+PASS Select all counts the notes in the search result
+PASS Select works in the Archive
+PASS leaving the view ends selection mode
+PASS no page errors on the wide screen
+PASS 320px: nothing scrolls sideways with the bar showing  {"sideways":false,"barTop":521,"barBottom":640,"barLeft":0,"barRight":320,"vh":640,"lastBottomDocument":1144,"pad":135,"minTarget":44,"height":119,"docHeight":1329}
+PASS 320px: scrolled to the end, the bar does not cover the last row  {"lastBottom":455,"barTop":521}
+PASS 320px: every tick box and bar button is at least 44px tall  smallest 44
+PASS 320px: the question fits, nothing scrolls sideways  {"sideways":false,"barTop":408,"vh":640,"text":"Delete 15 notes? This cannot be undone."}
+PASS 320px: with the question open the bar still does not cover the last row
+PASS 320px: every note in the view deleted on a phone
+PASS 320px: no page errors
+PASS selection mode open and idle costs nothing  {"put":0,"copy":0,"list":0,"get":0,"head":0,"del":0,"delPaths":0,"advanced":0,"simple":0}
+
+46 observations, 0 failed

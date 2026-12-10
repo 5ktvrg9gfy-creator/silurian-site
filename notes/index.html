@@ -574,6 +574,39 @@
   .label-row.renaming input { flex: 1; min-width: 140px; }
   .labels-list .confirm { margin: 8px 0; }
 
+  /* ---------- select and delete several ---------- */
+
+  .list-head { margin: 0 0 16px; align-items: center; }
+  .list-head h1 { margin: 0; min-width: 0; }
+  button.quiet { border-color: transparent; background: transparent; }
+  button.quiet:hover { background: var(--notes-hover); }
+  .pick { display: none; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -8px 0 -8px -6px; cursor: pointer; }
+  .pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--notes-accent); cursor: pointer; }
+  #list[data-selecting="true"] .pick { display: flex; }
+  #list[data-selecting="true"] .row-actions { display: none; }
+  #list[data-selecting="true"] .note-row { cursor: pointer; }
+  #list[data-selecting="true"] .note-row[data-picked="true"] { background: var(--notes-hover); }
+  .select-bar {
+    display: none;
+    position: fixed;
+    left: 240px;
+    right: 0;
+    bottom: 0;
+    z-index: 15;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--notes-line);
+    background: var(--notes-panel);
+  }
+  .select-bar:not([hidden]) { display: flex; }
+  .select-count { margin: 0; font-weight: 700; color: var(--notes-strong); }
+  .select-all { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: var(--notes-size-14); font-weight: 600; cursor: pointer; }
+  .select-all input { width: 22px; height: 22px; margin: 0 4px; accent-color: var(--notes-accent); cursor: pointer; }
+  .select-bar .confirm { flex: 1 1 100%; margin: 0; padding: 4px 0; background: transparent; }
+  .select-bar .message { flex: 1 1 100%; margin: 0; }
+
   /* ---------- phone width ---------- */
 
   @media (max-width: 760px) {
@@ -606,6 +639,7 @@
     #new-note { width: 44px; padding: 0; border-radius: 8px; }
     #new-note .btn-label { display: none; }
     main { padding: 24px 16px 48px; }
+    .select-bar { left: 0; }
     .chips .over-narrow { display: none; }
     .chips .over-wide { display: none; }
     .chips .plus-wide { display: none; }
@@ -699,7 +733,10 @@
   </section>
 
   <section id="list" hidden aria-labelledby="list-heading">
-    <h1 id="list-heading">Notes</h1>
+    <div class="row spread list-head">
+      <h1 id="list-heading">Notes</h1>
+      <button type="button" class="quiet" id="select-button" hidden>Select</button>
+    </div>
     <p id="list-error" class="message" role="alert" hidden></p>
     <div class="search">
       <label for="search" class="sr-only">Search</label>
@@ -710,6 +747,20 @@
     </div>
     <ul class="notes" id="notes"></ul>
     <p class="empty" id="empty" role="status" hidden>No notes yet. Press New note to write the first one.</p>
+    <div class="select-bar" id="select-bar" role="region" aria-label="Selected notes" hidden>
+      <p class="select-count" id="select-count" role="status" aria-live="polite">0 selected</p>
+      <label class="select-all"><input type="checkbox" id="select-all">Select all</label>
+      <button type="button" class="confirm-yes" id="select-delete" disabled>Delete</button>
+      <button type="button" id="select-cancel">Cancel</button>
+      <div class="confirm" id="select-confirm" hidden>
+        <p id="select-confirm-text"></p>
+        <div class="row">
+          <button type="button" class="confirm-yes" id="select-confirm-yes"></button>
+          <button type="button" id="select-keep">Keep</button>
+        </div>
+      </div>
+      <p class="message" id="select-message" role="alert" hidden></p>
+    </div>
   </section>
 
   <section id="labels" hidden aria-labelledby="labels-heading">
@@ -1418,8 +1469,20 @@
 
   function noteRow(item, searching) {
     var li = document.createElement("li");
+    li.setAttribute("data-id", item.id);
     var row = document.createElement("div");
     row.className = "note-row";
+    var pick = document.createElement("label");
+    pick.className = "pick";
+    var tick = document.createElement("input");
+    tick.type = "checkbox";
+    tick.checked = picked[item.id] === true;
+    var tickName = document.createElement("span");
+    tickName.className = "sr-only";
+    tickName.textContent = "Select note: " + item.title;
+    pick.appendChild(tick);
+    pick.appendChild(tickName);
+    row.setAttribute("data-picked", tick.checked ? "true" : "false");
     var link = document.createElement("a");
     link.className = "note-link";
     link.href = "#n/" + item.id;
@@ -1467,6 +1530,7 @@
     remove.setAttribute("aria-label", "Delete note: " + item.title);
     actions.appendChild(archive);
     actions.appendChild(remove);
+    row.appendChild(pick);
     row.appendChild(link);
     row.appendChild(actions);
 
@@ -1631,13 +1695,16 @@
     $("list-heading").textContent = listHeading(query);
     $("list-error").hidden = true;
     if (flash) { showFlash(flash.text, flash.undo); }
-    if (sig === shownSig) { return; }
+    if (sig === shownSig) { syncSelection(); return; }
     shownSig = sig;
     listPaint += 1;
     var listEl = $("notes");
     listEl.textContent = "";
+    shownIds = rows.map(function (item) { return item.id; });
+    pruneSelection();
     rows.forEach(function (item) { listEl.appendChild(noteRow(item, query !== "")); });
     if (rows.length === 0) { showEmpty(query); } else { $("empty").hidden = true; }
+    syncSelection();
   }
 
   // reveal: this load is a navigation to the list. The rows already fetched on
@@ -1714,6 +1781,182 @@
     $("list-error").hidden = true;
     loadList(true, flash);
   }
+
+  /* ---------- select and delete several ---------- */
+
+  // Held in memory only, never stored and never sent anywhere until Delete. Picked
+  // is the ids ticked; shownIds is what the list on screen holds, so Select all and
+  // the count mean the current view and nothing ticked can be out of sight.
+  var selecting = false;
+  var picked = {};
+  var shownIds = [];
+  var bulkBusy = false;
+  var BULK_AT_ONCE = 4;
+  var SELECT_MESSAGE_PARTIAL = " could not be deleted.";
+
+  function pickedIds() { return shownIds.filter(function (id) { return picked[id] === true; }); }
+
+  function noteCount(n) { return n + (n === 1 ? " note" : " notes"); }
+
+  function pruneSelection() {
+    var here = {};
+    shownIds.forEach(function (id) { here[id] = true; });
+    Object.keys(picked).forEach(function (id) { if (!here[id]) { delete picked[id]; } });
+  }
+
+  // The bar must never cover the last row, so the list is padded by its height.
+  function fitBar() {
+    var bar = $("select-bar");
+    $("list").style.paddingBottom = selecting && !bar.hidden ? bar.offsetHeight + 16 + "px" : "";
+  }
+
+  function syncSelection() {
+    var list = $("list");
+    if (selecting) { list.setAttribute("data-selecting", "true"); } else { list.removeAttribute("data-selecting"); }
+    $("select-button").hidden = selecting || shownIds.length === 0 || currentView !== "list";
+    $("select-bar").hidden = !selecting;
+    Array.prototype.forEach.call($("notes").children, function (li) {
+      var on = selecting && picked[li.getAttribute("data-id")] === true;
+      li.firstChild.setAttribute("data-picked", on ? "true" : "false");
+      li.firstChild.querySelector(".pick input").checked = on;
+    });
+    if (!selecting) { fitBar(); return; }
+    var ids = pickedIds();
+    var all = $("select-all");
+    all.checked = shownIds.length > 0 && ids.length === shownIds.length;
+    all.indeterminate = ids.length > 0 && ids.length < shownIds.length;
+    $("select-count").textContent = ids.length + " selected";
+    $("select-delete").disabled = ids.length === 0 || bulkBusy;
+    $("select-cancel").disabled = bulkBusy;
+    all.disabled = bulkBusy;
+    fitBar();
+  }
+
+  function beginSelect() {
+    if (selecting || shownIds.length === 0) { return; }
+    hideFlash();
+    closeRowConfirms();
+    selecting = true;
+    picked = {};
+    $("select-confirm").hidden = true;
+    $("select-message").hidden = true;
+    syncSelection();
+    $("select-all").focus();
+  }
+
+  function endSelect() {
+    if (!selecting && Object.keys(picked).length === 0) { return; }
+    var wasOn = selecting;
+    selecting = false;
+    bulkBusy = false;
+    picked = {};
+    $("select-confirm").hidden = true;
+    $("select-message").hidden = true;
+    syncSelection();
+    if (wasOn && currentView === "list" && !$("select-button").hidden) { $("select-button").focus(); }
+  }
+
+  function toggleNote(id, on) {
+    if (bulkBusy) { return; }
+    if (on) { picked[id] = true; } else { delete picked[id]; }
+    $("select-confirm").hidden = true;
+    $("select-message").hidden = true;
+    syncSelection();
+  }
+
+  $("select-button").addEventListener("click", beginSelect);
+  $("select-cancel").addEventListener("click", endSelect);
+  $("select-all").addEventListener("change", function () {
+    if (bulkBusy) { return; }
+    picked = {};
+    if ($("select-all").checked) { shownIds.forEach(function (id) { picked[id] = true; }); }
+    $("select-confirm").hidden = true;
+    $("select-message").hidden = true;
+    syncSelection();
+  });
+  // A tap on a row ticks it instead of opening it. The tick box does its own work.
+  $("notes").addEventListener("click", function (event) {
+    if (!selecting) { return; }
+    var li = event.target.closest ? event.target.closest("li[data-id]") : null;
+    if (!li) { return; }
+    if (event.target.closest(".pick")) { return; }
+    event.preventDefault();
+    var id = li.getAttribute("data-id");
+    toggleNote(id, picked[id] !== true);
+  });
+  $("notes").addEventListener("change", function (event) {
+    if (!selecting || !event.target.closest(".pick")) { return; }
+    toggleNote(event.target.closest("li[data-id]").getAttribute("data-id"), event.target.checked);
+  });
+
+  $("select-delete").addEventListener("click", function () {
+    var n = pickedIds().length;
+    if (n === 0 || bulkBusy) { return; }
+    $("select-message").hidden = true;
+    $("select-confirm-text").textContent = n === 1 ? "Delete 1 note?" : "Delete " + n + " notes? This cannot be undone.";
+    $("select-confirm-yes").textContent = n === 1 ? "Delete 1 note" : "Delete " + n + " notes";
+    $("select-confirm").hidden = false;
+    fitBar();
+    $("select-confirm-yes").focus();
+  });
+  $("select-keep").addEventListener("click", function () {
+    $("select-confirm").hidden = true;
+    fitBar();
+    $("select-delete").focus();
+  });
+
+  // Each note goes through the same DELETE a single delete uses. A few at a time,
+  // never all at once. A note that is refused stays ticked.
+  $("select-confirm-yes").addEventListener("click", function () {
+    var ids = pickedIds();
+    if (ids.length === 0 || bulkBusy) { return; }
+    bulkBusy = true;
+    $("select-confirm").hidden = true;
+    var gen = memoryGeneration;
+    var done = 0;
+    var failed = [];
+    var next = 0;
+    syncSelection();
+    function one() {
+      if (next >= ids.length) { return Promise.resolve(); }
+      var id = ids[next];
+      next += 1;
+      return request("/api/note?id=" + encodeURIComponent(id), { method: "DELETE" }).then(function (response) {
+        if (!response.ok) { failed.push(id); return; }
+        if (gen !== memoryGeneration) { return; }
+        done += 1;
+        forget(id);
+        delete picked[id];
+        shownIds = shownIds.filter(function (other) { return other !== id; });
+        var li = $("notes").querySelector('li[data-id="' + id + '"]');
+        if (li) { li.remove(); }
+      }, function () { failed.push(id); }).then(one);
+    }
+    var workers = [];
+    for (var w = 0; w < Math.min(BULK_AT_ONCE, ids.length); w += 1) { workers.push(one()); }
+    Promise.all(workers).then(function () {
+      if (gen !== memoryGeneration || currentView === "login") { return; }
+      bulkBusy = false;
+      shownSig = "";
+      if ($("notes").children.length === 0) { showEmpty(currentQuery()); }
+      if (failed.length === 0) {
+        endSelect();
+        showFlash(done === 1 ? "1 note deleted." : done + " notes deleted.", null);
+        return;
+      }
+      var message = $("select-message");
+      message.textContent = done + " deleted. " + failed.length + SELECT_MESSAGE_PARTIAL;
+      message.hidden = false;
+      syncSelection();
+    });
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || !selecting || bulkBusy) { return; }
+    if (!$("select-confirm").hidden) { $("select-keep").click(); return; }
+    endSelect();
+  });
+  window.addEventListener("resize", fitBar);
 
   $("search").addEventListener("input", function () {
     hideFlash();
@@ -2463,6 +2706,8 @@
   // Remove every note from the page, so back, refresh or a restored page shows
   // nothing once signed out.
   function clearContent() {
+    shownIds = [];
+    endSelect();
     clearTimers();
     clearTimeout(searchTimer);
     searchSeq += 1;
@@ -2561,6 +2806,7 @@
 
   function route() {
     routeSeq += 1;
+    endSelect();
     var flash = pendingFlash;
     pendingFlash = null;
     hideFlash();
